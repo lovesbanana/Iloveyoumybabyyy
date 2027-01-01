@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fonksiyon Çizici</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- math.js (Matematiksel denklemleri işlemek için) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.js"></script>
+    <!-- Inter Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 min-h-screen flex items-center justify-center p-4">
+
+    <main class="w-full max-w-2xl bg-slate-900 rounded-2xl shadow-2xl border border-slate-800 p-4 sm:p-6 flex flex-col gap-4">
+        
+        <!-- Fonksiyon Giriş Yeri ve Çiz Düğmesi -->
+        <div class="flex flex-col gap-2">
+            <div class="flex flex-col sm:flex-row gap-2 sm:gap-3">
+                <div class="relative flex-1 flex items-center">
+                    <span class="absolute left-3.5 text-slate-400 font-semibold select-none">f(x) =</span>
+                    <input
+                        id="fn-input"
+                        type="text"
+                        value=""
+                        placeholder="Örn: x^2, sin(x)*10, 2*x + 5"
+                        autocomplete="off"
+                        class="w-full pl-16 pr-4 py-3 rounded-xl border border-slate-700 bg-slate-800 text-slate-100 placeholder-slate-500 font-medium focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 transition"
+                    >
+                </div>
+                <button
+                    id="draw-btn"
+                    type="button"
+                    class="px-6 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white font-semibold shadow-sm transition cursor-pointer whitespace-nowrap"
+                >
+                    Fonksiyonu Çiz
+                </button>
+            </div>
+            <!-- Hata Mesajı Alanı (alert() yerine kullanılır) -->
+            <p id="error-msg" class="text-sm text-rose-400 font-medium hidden px-1"></p>
+        </div>
+
+        <!-- Fonksiyon Tablosu (X-Y Koordinat Düzlemi: -25 ile +25) -->
+        <div id="canvas-container" class="w-full aspect-square rounded-xl border border-slate-800 bg-slate-950 overflow-hidden">
+            <canvas id="graph-canvas" class="w-full h-full block"></canvas>
+        </div>
+
+    </main>
+
+    <script>
+        (function () {
+            const inputEl = document.getElementById('fn-input');
+            const drawBtn = document.getElementById('draw-btn');
+            const errorMsg = document.getElementById('error-msg');
+            const containerEl = document.getElementById('canvas-container');
+            const canvas = document.getElementById('graph-canvas');
+            const ctx = canvas.getContext('2d');
+
+            const X_MIN = -25;
+            const X_MAX = 25;
+            const Y_MIN = -25;
+            const Y_MAX = 25;
+            const GRID_STEP = 5;
+
+            let currentCompiledFn = null;
+            let animationId = null;
+            let currentProgress = 1;
+
+            function setError(message) {
+                if (message) {
+                    errorMsg.textContent = message;
+                    errorMsg.classList.remove('hidden');
+                } else {
+                    errorMsg.textContent = '';
+                    errorMsg.classList.add('hidden');
+                }
+            }
+
+            function resizeAndDraw() {
+                const rect = containerEl.getBoundingClientRect();
+                const width = rect.width;
+                const height = rect.height;
+                const dpr = window.devicePixelRatio || 1;
+
+                if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+                    canvas.width = Math.round(width * dpr);
+                    canvas.height = Math.round(height * dpr);
+                }
+
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                drawGraph(width, height, currentCompiledFn, currentProgress);
+            }
+
+            function drawGraph(width, height, compiledFn, progress = 1) {
+                // Arka planı temizle (koyu tema)
+                ctx.clearRect(0, 0, width, height);
+                ctx.fillStyle = '#020617'; // slate-950
+                ctx.fillRect(0, 0, width, height);
+
+                const scaleX = width / (X_MAX - X_MIN);
+                const scaleY = height / (Y_MAX - Y_MIN);
+
+                const originX = (0 - X_MIN) * scaleX;
+                const originY = (Y_MAX - 0) * scaleY;
+
+                const toPixelX = (x) => (x - X_MIN) * scaleX;
+                const toPixelY = (y) => (Y_MAX - y) * scaleY;
+
+                // --- 1. IZGARA ÇİZGİLERİ (5'er 5'er) ---
+                ctx.strokeStyle = '#1e293b';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+
+                for (let x = X_MIN; x <= X_MAX; x += GRID_STEP) {
+                    if (x === 0) continue;
+                    const px = Math.round(toPixelX(x)) + 0.5;
+                    ctx.moveTo(px, 0);
+                    ctx.lineTo(px, height);
+                }
+
+                for (let y = Y_MIN; y <= Y_MAX; y += GRID_STEP) {
+                    if (y === 0) continue;
+                    const py = Math.round(toPixelY(y)) + 0.5;
+                    ctx.moveTo(0, py);
+                    ctx.lineTo(width, py);
+                }
+                ctx.stroke();
+
+                // --- 2. X VE Y EKSENLERİ ---
+                ctx.strokeStyle = '#94a3b8';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(0, originY);
+                ctx.lineTo(width, originY);
+                ctx.moveTo(originX, 0);
+                ctx.lineTo(originX, height);
+                ctx.stroke();
+
+                ctx.fillStyle = '#94a3b8';
+                ctx.beginPath();
+                ctx.moveTo(width - 10, originY - 5);
+                ctx.lineTo(width - 2, originY);
+                ctx.lineTo(width - 10, originY + 5);
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.moveTo(originX - 5, 10);
+                ctx.lineTo(originX, 2);
+                ctx.lineTo(originX + 5, 10);
+                ctx.fill();
+
+                // --- 3. EKSEN ETİKETLERİ ---
+                ctx.font = '500 11px Inter, sans-serif';
+                ctx.fillStyle = '#64748b';
+
+                ctx.textBaseline = 'top';
+                for (let x = X_MIN; x <= X_MAX; x += GRID_STEP) {
+                    if (x === 0) continue;
+                    const px = toPixelX(x);
+                    ctx.beginPath();
+                    ctx.strokeStyle = '#94a3b8';
+                    ctx.lineWidth = 1.5;
+                    ctx.moveTo(px, originY - 4);
+                    ctx.lineTo(px, originY + 4);
+                    ctx.stroke();
+
+                    if (x === X_MIN) {
+                        ctx.textAlign = 'left';
+                        ctx.fillText(String(x), px + 4, originY + 7);
+                    } else if (x === X_MAX) {
+                        ctx.textAlign = 'right';
+                        ctx.fillText(String(x), px - 4, originY + 7);
+                    } else {
+                        ctx.textAlign = 'center';
+                        ctx.fillText(String(x), px, originY + 7);
+                    }
+                }
+
+                ctx.textAlign = 'right';
+                for (let y = Y_MIN; y <= Y_MAX; y += GRID_STEP) {
+                    if (y === 0) continue;
+                    const py = toPixelY(y);
+                    ctx.beginPath();
+                    ctx.strokeStyle = '#94a3b8';
+                    ctx.lineWidth = 1.5;
+                    ctx.moveTo(originX - 4, py);
+                    ctx.lineTo(originX + 4, py);
+                    ctx.stroke();
+
+                    if (y === Y_MAX) {
+                        ctx.textBaseline = 'top';
+                        ctx.fillText(String(y), originX - 8, py + 4);
+                    } else if (y === Y_MIN) {
+                        ctx.textBaseline = 'bottom';
+                        ctx.fillText(String(y), originX - 8, py - 4);
+                    } else {
+                        ctx.textBaseline = 'middle';
+                        ctx.fillText(String(y), originX - 8, py);
+                    }
+                }
+
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'top';
+                ctx.fillText('0', originX - 6, originY + 6);
+
+                ctx.font = '700 13px Inter, sans-serif';
+                ctx.fillStyle = '#e2e8f0';
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'bottom';
+                ctx.fillText('x', width - 10, originY - 8);
+
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'top';
+                ctx.fillText('y', originX + 10, 8);
+
+                // --- 4. FONKSİYON GRAFİĞİ (Kırmızı) ---
+                if (!compiledFn) return;
+
+                ctx.strokeStyle = '#f43f5e';
+                ctx.lineWidth = 2.5;
+                ctx.lineJoin = 'round';
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+
+                const samples = Math.max(1000, Math.floor(width * 2));
+                const maxIndex = Math.floor(samples * Math.max(0, Math.min(1, progress)));
+                let isDrawing = false;
+                let lastX = null;
+                let lastY = null;
+
+                for (let i = 0; i <= maxIndex; i++) {
+                    const x = X_MIN + (i / samples) * (X_MAX - X_MIN);
+                    let y;
+                    try {
+                        y = compiledFn.evaluate({ x: x });
+                    } catch (e) {
+                        isDrawing = false;
+                        continue;
+                    }
+
+                    if (typeof y !== 'number' || !Number.isFinite(y)) {
+                        isDrawing = false;
+                        continue;
+                    }
+
+                    const px = toPixelX(x);
+                    const py = toPixelY(y);
+
+                    if (py < -height || py > height * 2) {
+                        isDrawing = false;
+                        continue;
+                    }
+
+                    if (!isDrawing) {
+                        ctx.moveTo(px, py);
+                        isDrawing = true;
+                    } else {
+                        ctx.lineTo(px, py);
+                    }
+
+                    lastX = px;
+                    lastY = py;
+                }
+                ctx.stroke();
+
+                if (progress < 1 && lastX !== null && lastY !== null && Number.isFinite(lastY)) {
+                    ctx.beginPath();
+                    ctx.fillStyle = '#fb7185';
+                    ctx.arc(lastX, lastY, 4.5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            function animateDraw() {
+                if (animationId) {
+                    cancelAnimationFrame(animationId);
+                    animationId = null;
+                }
+
+                currentProgress = 0;
+                const duration = 10000;
+                const startTime = performance.now();
+
+                function step(now) {
+                    const elapsed = now - startTime;
+                    const t = Math.min(1, elapsed / duration);
+                    currentProgress = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+                    resizeAndDraw();
+
+                    if (t < 1) {
+                        animationId = requestAnimationFrame(step);
+                    } else {
+                        animationId = null;
+                    }
+                }
+
+                animationId = requestAnimationFrame(step);
+            }
+
+            function handleDraw() {
+                const rawExpr = inputEl.value.trim();
+
+                if (!rawExpr) {
+                    if (animationId) cancelAnimationFrame(animationId);
+                    currentCompiledFn = null;
+                    setError('Lütfen bir fonksiyon denklemi girin.');
+                    resizeAndDraw();
+                    return;
+                }
+
+                const cleanedExpr = rawExpr.replace(/^(y|f\s*\(\s*x\s*\))\s*=\s*/i, '');
+
+                try {
+                    const compiled = math.compile(cleanedExpr);
+                    compiled.evaluate({ x: 0 });
+                    currentCompiledFn = compiled;
+                    setError('');
+                    animateDraw();
+                } catch (err) {
+                    if (animationId) cancelAnimationFrame(animationId);
+                    currentCompiledFn = null;
+                    setError('Geçersiz denklem. Lütfen x değişkenini kullanarak doğru bir ifade girin (ör: x^2, sin(x)*10, 2*x+5).');
+                    resizeAndDraw();
+                }
+            }
+
+            drawBtn.addEventListener('click', handleDraw);
+            inputEl.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') {
+                    handleDraw();
+                }
+            });
+            window.addEventListener('resize', resizeAndDraw);
+            window.addEventListener('load', resizeAndDraw);
+        })();
+    </script>
+</body>
+</html>
